@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Data Detective</title>
+<style>
+  :root{
+    --bg:#f5f3ee; --panel:#ffffff; --ink:#1c2230; --muted:#5f6878; --line:#e3dfd5; --soft:#faf9f6;
+    --accent:#1f4e79; --accent-ink:#ffffff; --accent-soft:#e7eef6;
+    --missing:#d99a1e; --missing-bg:#fff4da;
+    --invalid:#c0392b; --invalid-bg:#fde8e5;
+    --dup:#7a4db0; --dup-bg:#f2ebfb;
+    --conflict:#d0661a; --conflict-bg:#fdecdc;
+    --warn:#7f861a; --warn-bg:#f5f6db;
+    --ok:#2e7d4f; --ok-bg:#e3f3e9;
+    --radius:10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0}
+  body{font-family:var(--sans);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+  h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
+  h2{font-size:15px}
+  button,select,input,textarea{font:inherit;color:inherit}
+  .top{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:18px 24px;background:var(--ink);color:#fff}
+  .brand .kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#aab4c4}
+  .brand h1{font-size:22px}
+  .brand p{margin:2px 0 0;color:#c7cfdb;font-size:13px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:#b9b3a5}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{filter:brightness(1.1)}
+  .btn.danger{color:var(--invalid);border-color:#efc4be}
+  .btn.small{padding:3px 8px;font-size:12px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .top .btn{border-color:#3a4458}
+  .top .btn:not(.primary){background:#2a3242;color:#fff}
+  .fileinfo{font-size:12px;color:#c7cfdb}
+  nav.tabs{display:flex;gap:2px;padding:0 24px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;z-index:5}
+  .tab-btn{border:0;background:none;padding:12px 14px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+  .tab-btn.active{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+  .tab-btn .tnum{display:inline-block;min-width:18px;font-size:11px;color:var(--muted);margin-right:4px}
+  main{padding:20px 24px 60px;max-width:1500px;margin:0 auto}
+  .tab{display:none}
+  .tab.active{display:block}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+  .panel-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
+  .grid2>.panel{margin-bottom:0}
+  .grid2{margin-bottom:16px}
+  .hint{color:var(--muted);font-size:12px;margin:8px 0 0}
+  .inline{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}
+  select,input[type=text],input[type=search],input[type=number]{border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#fff}
+  textarea{border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%;resize:vertical;background:#fff;font-family:var(--sans)}
+  .empty{text-align:center;padding:60px 20px;color:var(--muted)}
+  .empty h2{font-size:20px;color:var(--ink);margin-bottom:8px}
+  .drop-active{outline:3px dashed var(--accent);outline-offset:-10px}
+  /* cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .card .lbl{font-size:12px;color:var(--muted)}
+  .card .val{font-size:22px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+  .card.bad .val{color:var(--invalid)} .card.warn .val{color:var(--conflict)} .card.good .val{color:var(--ok)}
+  /* tables */
+  .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .table-wrap.big{max-height:70vh}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600;position:sticky;top:0;z-index:1;white-space:nowrap}
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{background:#f0eee8}
+  td{white-space:pre-wrap;word-break:break-word;min-width:70px;max-width:460px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  td.rid{color:var(--muted);font-variant-numeric:tabular-nums;min-width:44px;white-space:nowrap}
+  #dataTable tbody tr{cursor:pointer}
+  #dataTable tbody tr:hover td{background:#f7f5ef}
+  tr.row-dup td{background:var(--dup-bg)}
+  tr.row-conflict td{background:var(--conflict-bg)}
+  td.cell-missing{background:var(--missing-bg)!important;box-shadow:inset 3px 0 0 var(--missing)}
+  td.cell-invalid{background:var(--invalid-bg)!important;box-shadow:inset 3px 0 0 var(--invalid)}
+  td.cell-warn{background:var(--warn-bg)!important;box-shadow:inset 3px 0 0 var(--warn)}
+  td.cell-outlier{font-weight:700;color:var(--invalid)}
+  .empty-mark{color:var(--missing);font-style:italic;font-size:12px}
+  .hid{background:var(--invalid);color:#fff;border-radius:3px;font-size:10px;padding:0 3px;margin:0 1px;font-family:var(--mono)}
+  .ws{background:var(--warn-bg);color:var(--warn);border-radius:2px}
+  mark{background:#ffe066;padding:0 1px;border-radius:2px}
+  .tbadge{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;padding:1px 5px;border-radius:4px;background:var(--accent-soft);color:var(--accent);margin-left:4px;vertical-align:middle;text-transform:uppercase}
+  .flag{display:inline-block;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;margin:0 2px 2px 0;color:#fff}
+  .f-missing{background:var(--missing)} .f-invalid{background:var(--invalid)} .f-duplicate{background:var(--dup)} .f-conflict{background:var(--conflict)} .f-warning{background:var(--warn)} .f-outlier{background:#8e1f17}
+  .chip{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);font-size:12px;margin:2px 4px 2px 0}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  /* toolbar */
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .toolbar input[type=search]{min-width:240px;flex:1}
+  .count-info{color:var(--muted);font-size:13px;margin-left:auto}
+  .filter-row{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+  .banner{background:var(--accent-soft);border:1px solid #c9d9ea;color:var(--accent);padding:8px 12px;border-radius:8px;margin-bottom:12px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+  .pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;color:var(--muted)}
+  /* clues */
+  ol.clues{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:520px;overflow:auto}
+  .clue{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:8px;border-left:4px solid var(--muted);background:var(--soft)}
+  .clue.sev-high{border-left-color:var(--invalid)} .clue.sev-med{border-left-color:var(--conflict)} .clue.sev-low{border-left-color:var(--missing)} .clue.sev-ok{border-left-color:var(--ok)}
+  .clue b{display:block;margin-bottom:2px}
+  .clue p{margin:0;color:var(--muted);font-size:13px;white-space:pre-wrap;word-break:break-word}
+  .sev{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-right:6px}
+  .sev-high .sev{color:var(--invalid)} .sev-med .sev{color:var(--conflict)} .sev-low .sev{color:var(--missing)}
+  /* rules */
+  .rules{display:flex;flex-direction:column;gap:9px}
+  .rule{display:flex;gap:8px;align-items:flex-start}
+  .rule input[type=checkbox]{margin-top:3px}
+  .rule .sub{color:var(--muted);font-size:12px}
+  .rule-grid{display:grid;grid-template-columns:150px 1fr;gap:8px 10px;align-items:center;margin-top:6px}
+  .rule-grid label{font-size:13px;color:var(--muted)}
+  .rule-grid .row{display:flex;gap:6px;flex-wrap:wrap}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  /* stats */
+  .statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--soft)}
+  .stat .lbl{font-size:12px;color:var(--muted)}
+  .stat .val{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums;word-break:break-word}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-variant-numeric:tabular-nums}
+  .kv dt{color:var(--muted)} .kv dd{margin:0;font-weight:600}
+  canvas{display:block;width:100%}
+  .pos{color:var(--ok)} .neg{color:var(--invalid)}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(20,24,33,.5);display:flex;align-items:flex-start;justify-content:center;padding:4vh 16px;z-index:50}
+  .modal[hidden]{display:none}
+  .modal-box{background:#fff;border-radius:12px;width:min(820px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+  .modal-head,.modal-foot{padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+  .modal-foot{border-bottom:0;border-top:1px solid var(--line);flex-wrap:wrap}
+  .modal-foot input{flex:1;min-width:200px}
+  .modal-body{padding:14px 18px;overflow:auto}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-weight:600;margin-bottom:4px;font-size:13px}
+  .field .orig{font-size:12px;color:var(--muted);margin-top:3px;white-space:pre-wrap;word-break:break-word}
+  .field .msg{font-size:12px;margin-top:3px}
+  .msg.k-invalid{color:var(--invalid)} .msg.k-missing{color:#a87412} .msg.k-warning{color:var(--warn)} .msg.k-duplicate{color:var(--dup)} .msg.k-conflict{color:var(--conflict)}
+  .rowmsgs{margin:0 0 12px;padding:10px 12px;background:var(--soft);border-radius:8px;border:1px solid var(--line)}
+  .x{border:0;background:none;font-size:22px;cursor:pointer;color:var(--muted);line-height:1}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:90vw}
+  #toast.show{opacity:1}
+  @media (max-width:700px){ main{padding:14px} .top{padding:14px} .grid2{grid-template-columns:1fr} .rule-grid{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <div class="kicker">Case file analyzer</div>
+    <h1>CSV Data Detective</h1>
+    <p>Profile, investigate, clean and export CSV data. Everything runs in your browser; no data is uploaded anywhere.</p>
+  </div>
+  <div class="actions">
+    <span class="fileinfo" id="fileInfo"></span>
+    <label class="btn primary">Upload CSV<input type="file" id="fileInput" accept=".csv,.tsv,.txt,text/csv" hidden></label>
+    <button class="btn" id="sampleBtn" type="button">Load sample case</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab-btn active" data-tab="overview"><span class="tnum">1</span>Overview &amp; clues</button>
+  <button class="tab-btn" data-tab="records"><span class="tnum">2</span>Records</button>
+  <button class="tab-btn" data-tab="clean"><span class="tnum">3</span>Quality &amp; cleaning</button>
+  <button class="tab-btn" data-tab="stats"><span class="tnum">4</span>Statistics &amp; outliers</button>
+  <button class="tab-btn" data-tab="export"><span class="tnum">5</span>Export &amp; change log</button>
+</nav>
+
+<main>
+  <!-- ============ OVERVIEW (T1) ============ -->
+  <section class="tab active" id="tab-overview">
+    <div class="empty" id="emptyState">
+      <h2>Open a case file</h2>
+      <p>Upload a CSV (or drag &amp; drop it anywhere on this page) to profile it and hunt for anomalies.<br>
+      Comma, semicolon, tab and pipe delimiters are detected automatically.</p>
+      <p><button class="btn primary" type="button" onclick="document.getElementById('fileInput').click()">Choose CSV file</button>
+      <button class="btn" type="button" onclick="loadSample()">Try the sample case</button></p>
+    </div>
+    <div id="overviewBody" hidden>
+      <div class="cards" id="cards"></div>
+      <div class="grid2">
+        <div class="panel">
+          <div class="panel-head"><h2>Clues &amp; anomalies</h2><span class="hint" style="margin:0">Click "Show rows" to inspect the evidence</span></div>
+          <ol class="clues" id="clues"></ol>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Data quality by column</h2></div>
+          <canvas id="qualityChart" height="200"></canvas>
+          <div class="legend"><span><i style="background:var(--missing)"></i>Missing</span><span><i style="background:var(--invalid)"></i>Invalid</span><span><i style="background:var(--warn)"></i>Warning</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Columns &amp; suggested data types</h2>
+          <div class="inline">
+            <label>ID column <select id="idCol"></select></label>
+            <label>Ambiguous dates <select id="dateOrder"><option value="MDY">MM/DD/YYYY</option><option value="DMY">DD/MM/YYYY</option></select></label>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="profileTable"></table></div>
+        <p class="hint">The suggested type is the type that at least 80% of the non-missing values match. Change "Validate as" to override it; the column is then re-validated.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ RECORDS (T2) ============ -->
+  <section class="tab" id="tab-records">
+    <div class="panel">
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="Search all columns (descriptions, notes, IDs…)">
+        <select id="issueFilter" title="Filter by issue">
+          <option value="all">All records</option>
+          <option value="any">Any issue</option>
+          <option value="missing">Missing values</option>
+          <option value="invalid">Invalid values</option>
+          <option value="duplicate">Duplicates</option>
+          <option value="conflict">Conflicting IDs</option>
+          <option value="warning">Warnings</option>
+          <option value="outlier">Outliers (stats column)</option>
+          <option value="clean">Clean records only</option>
+        </select>
+        <select id="pageSize" title="Rows per page">
+          <option value="25">25 / page</option><option value="50" selected>50 / page</option><option value="100">100 / page</option><option value="250">250 / page</option><option value="0">All rows</option>
+        </select>
+        <button class="btn" id="addFilter" type="button">+ Column filter</button>
+        <button class="btn" id="clearFilters" type="button">Clear all</button>
+        <span class="count-info" id="countInfo"></span>
+      </div>
+      <div id="filterList"></div>
+    </div>
+    <div class="banner" id="ridBanner" hidden><span id="ridBannerText"></span><button class="btn small" id="ridClear" type="button">Clear</button></div>
+    <div class="table-wrap big"><table id="dataTable"></table></div>
+    <div class="pager" id="pager"></div>
+    <p class="hint">Click a column header to sort. Click any record to see every field in full and edit it. Leading and trailing spaces show as <span class="ws">··</span>, and hidden characters show as <span class="hid">U+200B</span>.</p>
+  </section>
+
+  <!-- ============ CLEANING (T3) ============ -->
+  <section class="tab" id="tab-clean">
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><h2>Automatic correction rules</h2></div>
+        <div class="rules">
+          <label class="rule"><input type="checkbox" id="r_missing" checked><span>Standardize missing placeholders to blank<div class="sub">NA, N/A, null, none, -, ?, missing…</div></span></label>
+          <label class="rule"><input type="checkbox" id="r_hidden" checked><span>Remove hidden / invisible characters<div class="sub">Zero-width spaces, control characters, BOMs</div></span></label>
+          <label class="rule"><input type="checkbox" id="r_trim" checked><span>Trim spaces<div class="sub">Removes leading/trailing spaces and collapses repeated spaces (line breaks kept)</div></span></label>
+          <label class="rule"><input type="checkbox" id="r_num" checked><span>Clean number formatting in numeric columns<div class="sub">$1,250.00 → 1250 · 15% → 15 · (40) → -40</div></span></label>
+          <label class="rule"><input type="checkbox" id="r_date" checked><span>Standardize dates to YYYY-MM-DD<div class="sub">Uses the "Ambiguous dates" setting from the Overview tab</div></span></label>
+          <label class="rule"><input type="checkbox" id="r_bool"><span>Normalize yes/no columns to true/false</span></label>
+          <label class="rule"><input type="checkbox" id="r_invalid"><span>Clear values that are still invalid<div class="sub">Applies to number, date, boolean and email columns. The values become missing.</div></span></label>
+        </div>
+        <div class="rule-grid">
+          <label for="r_dedupe">Duplicate records</label>
+          <div class="row"><select id="r_dedupe"><option value="none">Keep all</option><option value="exact" selected>Remove exact duplicates (keep first)</option><option value="normalized">Remove duplicates ignoring case/spacing (keep first)</option></select></div>
+          <label for="r_conflict">Conflicting IDs</label>
+          <div class="row"><select id="r_conflict"><option value="none" selected>Leave for manual review</option><option value="first">Keep first record</option><option value="last">Keep last record</option><option value="complete">Keep most complete record</option></select></div>
+          <label for="r_fill">Fill missing numbers</label>
+          <div class="row"><select id="r_fill"><option value="none" selected>Don't fill</option><option value="mean">Mean</option><option value="median">Median</option><option value="mode">Mode</option><option value="zero">Zero</option><option value="custom">Custom value</option></select>
+            <select id="r_fillCol"></select><input type="text" id="r_fillVal" placeholder="value" style="width:90px" hidden></div>
+          <label for="r_case">Text case</label>
+          <div class="row"><select id="r_caseCol"></select><select id="r_case"><option value="none">No change</option><option value="title">Title Case</option><option value="upper">UPPERCASE</option><option value="lower">lowercase</option></select></div>
+        </div>
+        <div class="btnrow">
+          <button class="btn primary" id="previewBtn" type="button">Preview changes</button>
+          <button class="btn" id="undoBtn" type="button">Undo last change</button>
+          <button class="btn danger" id="resetBtn" type="button">Reset to original</button>
+        </div>
+        <p class="hint">Nothing changes until you review the preview and click Apply. The original file is never modified, and you can download it again from the Export tab.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Issues found <span class="chip" id="issueTotal">0</span></h2>
+          <select id="issueKind"><option value="all">All issue types</option><option value="invalid">Invalid</option><option value="missing">Missing</option><option value="duplicate">Duplicate</option><option value="conflict">Conflicting ID</option><option value="warning">Warning</option></select>
+        </div>
+        <div class="table-wrap" style="max-height:520px"><table id="issueTable"></table></div>
+        <p class="hint">Click a row to edit that record by hand. Manual edits are logged with your reason.</p>
+      </div>
+    </div>
+    <div class="panel" id="previewPanel" hidden>
+      <div class="panel-head"><h2>Preview of proposed changes</h2>
+        <div class="inline"><button class="btn" id="discardBtn" type="button">Discard</button><button class="btn primary" id="applyBtn" type="button">Apply changes</button></div></div>
+      <div id="previewSummary" style="margin-bottom:10px"></div>
+      <div class="table-wrap" style="max-height:460px"><table id="previewTable"></table></div>
+    </div>
+  </section>
+
+  <!-- ============ STATS (T4/T5) ============ -->
+  <section class="tab" id="tab-stats">
+    <div class="panel toolbar">
+      <label class="inline">Numeric column <select id="statCol"></select></label>
+      <span class="count-info" id="statNote"></span>
+    </div>
+    <div id="statsBody">
+      <div class="grid2">
+        <div class="panel"><h2 style="margin-bottom:10px">Descriptive statistics (all valid values)</h2><div class="statgrid" id="statGrid"></div></div>
+        <div class="panel"><h2 style="margin-bottom:10px">1.5 × IQR outlier fences</h2><div id="fenceInfo"></div></div>
+      </div>
+      <div class="panel"><h2 style="margin-bottom:10px">With vs. without outliers (same fences)</h2><div class="table-wrap"><table id="compareTable"></table></div></div>
+      <div class="grid2">
+        <div class="panel"><h2>Distribution</h2><canvas id="histChart"></canvas>
+          <div class="legend"><span><i style="background:var(--accent)"></i>Within fences</span><span><i style="background:var(--invalid)"></i>Outliers</span><span><i style="background:var(--conflict)"></i>Fences (dashed)</span></div></div>
+        <div class="panel"><h2>Box plot comparison</h2><canvas id="boxChart"></canvas>
+          <div class="legend"><span>Both box plots use the fences computed from all data</span></div></div>
+      </div>
+      <div class="panel"><h2>Values in record order</h2><canvas id="scatterChart"></canvas>
+        <div class="legend"><span><i style="background:var(--accent)"></i>Value</span><span><i style="background:var(--invalid)"></i>Outlier</span></div></div>
+      <div class="panel"><h2 style="margin-bottom:10px">Outlier records</h2><div class="table-wrap" style="max-height:400px"><table id="outlierTable"></table></div></div>
+    </div>
+  </section>
+
+  <!-- ============ EXPORT (T6) ============ -->
+  <section class="tab" id="tab-export">
+    <div class="panel">
+      <div class="panel-head"><h2>Export</h2></div>
+      <div id="exportSummary" style="margin-bottom:12px"></div>
+      <div class="rules">
+        <label class="rule"><input type="checkbox" id="optUnique" checked><span>Make sure records are unique<div class="sub">Any exact duplicates that remain are removed at export and recorded in the change log</div></span></label>
+        <label class="rule"><input type="checkbox" id="optRid"><span>Add a <code>source_row</code> column (record number in the original file)</span></label>
+        <label class="rule"><input type="checkbox" id="optBom"><span>Add UTF-8 BOM (helps Excel display non-English characters)</span></label>
+      </div>
+      <div class="btnrow">
+        <button class="btn primary" id="dlClean" type="button">Download cleaned CSV</button>
+        <button class="btn" id="dlLog" type="button">Download change log CSV</button>
+        <button class="btn" id="dlOrig" type="button">Download original CSV (untouched)</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Change log <span class="chip" id="logCount">0</span></h2></div>
+      <div class="table-wrap" style="max-height:560px"><table id="logTable"></table></div>
+    </div>
+  </section>
+</main>
+
+<!-- Record editor -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="modal-head"><h3 id="mTitle">Record</h3><button class="x" id="mClose" type="button" aria-label="Close">×</button></div>
+    <div class="modal-body" id="mBody"></div>
+    <div class="modal-foot">
+      <input type="text" id="mReason" placeholder="Reason for change (saved in change log)">
+      <button class="btn danger" id="mDelete" type="button">Delete record</button>
+      <button class="btn" id="mCancel" type="button">Cancel</button>
+      <button class="btn primary" id="mSave" type="button">Save changes</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   CSV Data Detective: single-file, dependency-free.
+   ===================================================================== */
+
+// ---------- constants & helpers ----------
+const MISSING_TOKENS = new Set(['','na','n/a','#n/a','nan','null','none','nil','-','--','?','missing','undefined','not available']);
+const HIDDEN_RE   = /[\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2064\uFEFF\u00AD\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const HIDDEN_RE_G = new RegExp(HIDDEN_RE.source, 'g');
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const BOOL_MAP = {true:true,yes:true,y:true,t:true,false:false,no:false,n:false,f:false};
+const MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const TYPES = ['integer','decimal','date','boolean','email','text'];
+const KIND_ORDER = {invalid:0, missing:1, conflict:2, duplicate:3, warning:4};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isNumType = t => t === 'integer' || t === 'decimal';
+const isMissing = v => MISSING_TOKENS.has(String(v ?? '').trim().toLowerCase());
+const isStrictNum = s => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s);
+const normVal = v => String(v ?? '').replace(HIDDEN_RE_G,'').trim().replace(/\s+/g,' ').toLowerCase();
+const cleanStr = v => String(v ?? '').replace(HIDDEN_RE_G,'').trim();
+const compact = new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:2});
+
+function fmt(x){
+  if (x === null || x === undefined || !isFinite(x)) return '—';
+  const r = Math.round(x * 1e6) / 1e6;
+  return r.toLocaleString('en-US', {maximumFractionDigits:6});
+}
+function plainNum(x){ return String(Math.round(x * 1e4) / 1e4); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2600); }
+function ridList(rids, max=12){ return rids.slice(0,max).map(r=>'#'+r).join(', ') + (rids.length>max ? ` … (+${rids.length-max} more)` : ''); }
+
+function parseLooseNum(s){
+  let t = String(s ?? '').replace(HIDDEN_RE_G,'').trim();
+  if (!t) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1,-1).trim(); }
+  t = t.replace(/[$€£¥₹₩\s]/g,'').replace(/(usd|eur|gbp|krw|inr|jpy)$/i,'').replace(/%$/,'');
+  if (/^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g,'');
+  if (!isStrictNum(t)) return null;
+  const x = parseFloat(t);
+  return neg ? -x : x;
+}
+
+// Returns null (not date-like), {bad:true} (date-like but impossible) or {y,m,d}
+function daysIn(y,m){ return new Date(Date.UTC(y,m,0)).getUTCDate(); }
+function mkDate(y,m,d){ if(!(m>=1&&m<=12)) return {bad:true}; if(!(d>=1&&d<=daysIn(y,m))) return {bad:true}; return {y,m,d}; }
+function parseDate(s, order){
+  const t = cleanStr(s); let m;
+  if ((m = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:[T\s].*)?$/))) return mkDate(+m[1],+m[2],+m[3]);
+  if ((m = t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})$/))) {
+    const a=+m[1], b=+m[2]; let y=+m[3];
+    if (m[3].length===2) y += y<50 ? 2000 : 1900;
+    let mo, d;
+    if (a>12 && b<=12){ d=a; mo=b; } else if (b>12 && a<=12){ mo=a; d=b; }
+    else if (order==='DMY'){ d=a; mo=b; } else { mo=a; d=b; }
+    return mkDate(y,mo,d);
+  }
+  if ((m = t.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s\-]+([A-Za-z]{3,9})\.?[\s\-,]+(\d{4})$/))) {
+    const mo = MONTHS[m[2].slice(0,3).toLowerCase()]; return mo ? mkDate(+m[3],mo,+m[1]) : null;
+  }
+  if ((m = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/))) {
+    const mo = MONTHS[m[1].slice(0,3).toLowerCase()]; return mo ? mkDate(+m[3],mo,+m[2]) : null;
+  }
+  return null;
+}
+const isoDate = p => `${p.y}-${String(p.m).padStart(2,'0')}-${String(p.d).padStart(2,'0')}`;
+
+// Show text with visible markers for hidden characters and edge whitespace
+function showText(s, markWs=true){
+  s = String(s ?? '');
+  if (s === '') return '';
+  let lead='', core=s, trail='';
+  if (markWs){ const m = s.match(/^([ \t]*)([\s\S]*?)([ \t]*)$/); lead=m[1]; core=m[2]; trail=m[3]; }
+  const body = HIDDEN_RE.test(core)
+    ? [...core].map(ch => HIDDEN_RE.test(ch) ? `<span class="hid" title="Invisible character">U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0')}</span>` : esc(ch)).join('')
+    : esc(core);
+  const ws = x => x ? `<span class="ws" title="Leading/trailing whitespace">${'·'.repeat(x.length)}</span>` : '';
+  return ws(lead) + body + ws(trail);
+}
+function highlight(s, term){
+  if (!term) return showText(s);
+  const re = new RegExp('(' + term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')', 'gi');
+  return String(s ?? '').split(re).map((p,i) => i%2 ? `<mark>${showText(p,false)}</mark>` : showText(p,false)).join('');
+}
+
+// ---------- state ----------
+const S = {
+  fileName:'', rawText:'', delimiter:',', headers:[], original:[], origByRid:new Map(), rows:[],
+  fieldNotes:new Map(), types:{}, typeOverride:{}, idCol:'', dateOrder:'MDY',
+  issues:new Map(), summary:null, clues:[], log:[], logSeq:0, batchSeq:0, history:[],
+  search:'', filters:[], issueFilter:'all', ridFilter:null, ridLabel:'', sort:{col:null,dir:1}, page:1, pageSize:50,
+  statCol:'', stat:null, outlierRids:new Set(), plan:null, editRid:null
+};
+const effType = c => S.typeOverride[c] || (S.types[c] ? S.types[c].type : 'text');
+const cloneRows = rows => rows.map(r => ({rid:r.rid, v:{...r.v}}));
+
+// ---------- CSV parsing (RFC 4180, quoted fields, embedded newlines) ----------
+function detectDelimiter(text){
+  const cands = [',', ';', '\t', '|'];
+  let line = '', q = false;
+  for (const ch of text){ if (ch==='"') q=!q; if (!q && (ch==='\n'||ch==='\r')) { if (line.trim()) break; line=''; continue; } line += ch; }
+  let best = ',', bestN = 0; q = false;
+  for (const d of cands){ let n=0; q=false; for (const ch of line){ if(ch==='"') q=!q; else if(!q && ch===d) n++; } if (n>bestN){ bestN=n; best=d; } }
+  return best;
+}
+function parseCSV(text, d){
+  const rows=[]; let row=[], f='', q=false, i=0; const n=text.length;
+  while (i<n){
+    const c = text[i];
+    if (q){
+      if (c==='"'){ if (text[i+1]==='"'){ f+='"'; i+=2; continue; } q=false; i++; continue; }
+      f+=c; i++; continue;
+    }
+    if (c==='"' && f===''){ q=true; i++; continue; }
+    if (c===d){ row.push(f); f=''; i++; continue; }
+    if (c==='\r' || c==='\n'){ if (c==='\r' && text[i+1]==='\n') i++; row.push(f); rows.push(row); row=[]; f=''; i++; continue; }
+    f+=c; i++;
+  }
+  if (f!=='' || row.length){ row.push(f); rows.push(row); }
+  return {rows, unclosed:q};
+}
+
+function loadText(text, name){
+  S.rawText = text;
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const d = detectDelimiter(text);
+  const {rows:lines0, unclosed} = parseCSV(text, d);
+  const lines = lines0.filter(r => !(r.length===1 && r[0].trim()===''));
+  if (!lines.length){ toast('That file looks empty.'); return; }
+  const seen = {};
+  const headers = lines[0].map((h,i) => {
+    let b = cleanStr(h) || `Column_${i+1}`; let k = b, n = 2;
+    while (seen[k]) k = `${b}_${n++}`; seen[k] = true; return k;
+  });
+  const rows = [], notes = new Map();
+  for (let i=1; i<lines.length; i++){
+    const f = lines[i], rid = i, v = {};
+    headers.forEach((h,j) => v[h] = f[j] ?? '');
+    if (f.length < headers.length) notes.set(rid, `Record has ${f.length} field(s) but the header has ${headers.length}; missing fields were left blank`);
+    else if (f.length > headers.length) notes.set(rid, `Record has ${f.length-headers.length} extra field(s) beyond the header: ${f.slice(headers.length).map(x=>`"${x}"`).join(', ')}`);
+    rows.push({rid, v});
+  }
+  Object.assign(S, {
+    fileName:name, delimiter:d, headers, original:cloneRows(rows), rows:cloneRows(rows), fieldNotes:notes,
+    typeOverride:{}, log:[], logSeq:0, batchSeq:0, history:[], search:'', filters:[], issueFilter:'all',
+    ridFilter:null, sort:{col:null,dir:1}, page:1, statCol:'', plan:null
+  });
+  S.origByRid = new Map(S.original.map(r => [r.rid, r]));
+  inferTypes();
+  S.idCol = suggestIdCol();
+  $('#search').value=''; $('#issueFilter').value='all';
+  $('#fileInfo').textContent = `${name} · ${rows.length} records · delimiter "${d==='\t'?'TAB':d}"`;
+  $('#emptyState').hidden = true; $('#overviewBody').hidden = false;
+  if (unclosed) toast('Warning: the file ends inside an unclosed quote. Check the last record.');
+  refresh();
+  toast(`Loaded ${rows.length} records × ${headers.length} columns`);
+}
+
+// ---------- type inference (T1) ----------
+function inferTypes(){
+  S.types = {};
+  for (const h of S.headers){
+    const all = S.rows.map(r => r.v[h] ?? '');
+    const nm = all.filter(v => !isMissing(v)).map(cleanStr);
+    const n = nm.length, uniq = new Set(nm).size;
+    const info = {n, missing:all.length-n, uniq, samples:[...new Set(nm)].slice(0,3)};
+    if (!n){ S.types[h] = {...info, type:'empty', conf:1}; continue; }
+    let num=0, intc=0, bool=0, date=0, email=0;
+    for (const v of nm){
+      const x = isStrictNum(v) ? +v : parseLooseNum(v);
+      if (x !== null && !Number.isNaN(x)){ num++; if (Number.isInteger(x)) intc++; }
+      if (BOOL_MAP[v.toLowerCase()] !== undefined) bool++;
+      if (parseDate(v, S.dateOrder)) date++;
+      if (EMAIL_RE.test(v)) email++;
+    }
+    const sh = k => k/n; let type='text', conf;
+    if (sh(bool) >= .8){ type='boolean'; conf=sh(bool); }
+    else if (sh(num) >= .8){ type = intc===num ? 'integer' : 'decimal'; conf=sh(num); }
+    else if (sh(date) >= .8){ type='date'; conf=sh(date); }
+    else if (sh(email) >= .8){ type='email'; conf=sh(email); }
+    else conf = 1 - Math.max(sh(num), sh(date), sh(bool), sh(email));
+    S.types[h] = {...info, type, conf};
+  }
+}
+function suggestIdCol(){
+  const re = /(^id$|^id[_\s-]|[_\s-]id$|code$|key$|^no\.?$|number$|^ref)/i;
+  const n = S.rows.length || 1;
+  const byName = S.headers.find(h => re.test(h) && S.types[h].uniq / n >= .6);
+  if (byName) return byName;
+  const first = S.headers[0];
+  return (first && S.types[first].uniq / n >= .9 && S.types[first].missing === 0) ? first : '';
+}
+
+// ---------- analysis (T3 detection) ----------
+function analyze(){
+  const H = S.headers, issues = new Map();
+  const sum = {missingByCol:{}, invalidByCol:{}, warnByCol:{}, invalidEx:{}, dupGroups:[], probDupGroups:[], conflicts:[],
+               hidden:[], future:[], negatives:{}, wsRows:[], fieldRows:[], missingCells:0, invalidCells:0, warnCells:0};
+  H.forEach(h => { sum.missingByCol[h]=0; sum.invalidByCol[h]=0; sum.warnByCol[h]=0; sum.invalidEx[h]=[]; });
+  const get = rid => { let e = issues.get(rid); if (!e){ e = {row:[], cells:{}, kinds:new Set()}; issues.set(rid, e); } return e; };
+  const addCell = (rid, col, kind, msg) => {
+    const e = get(rid); (e.cells[col] || (e.cells[col] = [])).push({kind, msg}); e.kinds.add(kind);
+    if (kind==='missing'){ sum.missingByCol[col]++; sum.missingCells++; }
+    else if (kind==='invalid'){ sum.invalidByCol[col]++; sum.invalidCells++; }
+    else if (kind==='warning'){ sum.warnByCol[col]++; sum.warnCells++; }
+  };
+  const addRow = (rid, kind, msg) => { const e = get(rid); e.row.push({kind, msg}); e.kinds.add(kind); };
+  const now = new Date(), todayKey = now.getFullYear()*10000 + (now.getMonth()+1)*100 + now.getDate();
+  const hidden = new Set(), ws = new Set(), future = new Set();
+
+  for (const r of S.rows){
+    if (S.fieldNotes.has(r.rid)){ addRow(r.rid, 'warning', S.fieldNotes.get(r.rid)); sum.fieldRows.push(r.rid); }
+    for (const h of H){
+      const raw = r.v[h] ?? '', t = effType(h);
+      if (isMissing(raw)){ addCell(r.rid, h, 'missing', raw.trim()==='' ? 'Missing (empty) value' : `Placeholder "${raw.trim()}" treated as missing`); continue; }
+      if (HIDDEN_RE.test(raw)){ addCell(r.rid, h, 'warning', 'Contains invisible/hidden characters'); hidden.add(r.rid); }
+      if (raw !== raw.trim() || /[ \t]{2,}/.test(raw)){ addCell(r.rid, h, 'warning', 'Extra leading/trailing or repeated spaces'); ws.add(r.rid); }
+      const v = cleanStr(raw);
+      const bad = msg => { addCell(r.rid, h, 'invalid', msg); if (sum.invalidEx[h].length < 5) sum.invalidEx[h].push({rid:r.rid, v:raw}); };
+      if (isNumType(t)){
+        if (!isStrictNum(v)){ const x = parseLooseNum(v); bad(x !== null ? `Formatted number "${v}" (cleans to ${x})` : `"${v}" is not a valid number`); }
+        else if (t==='integer' && !Number.isInteger(+v)) bad(`${v} is not a whole number`);
+      } else if (t==='date'){
+        const p = parseDate(v, S.dateOrder);
+        if (!p) bad(`"${v}" is not a recognizable date`);
+        else if (p.bad) bad(`"${v}" is an impossible calendar date`);
+        else { const key = p.y*10000+p.m*100+p.d;
+          if (key > todayKey){ addCell(r.rid, h, 'warning', 'Date is in the future'); future.add(r.rid); }
+          else if (p.y < 1900) addCell(r.rid, h, 'warning', 'Date is before 1900'); }
+      } else if (t==='boolean'){
+        if (BOOL_MAP[v.toLowerCase()] === undefined) bad(`"${v}" is not a yes/no value`);
+      } else if (t==='email'){
+        if (!EMAIL_RE.test(v)) bad(`"${v}" is not a valid email address`);
+      }
+    }
+  }
+  // negatives in mostly non-negative numeric columns
+  for (const h of H){
+    if (!isNumType(effType(h))) continue;
+    const vals = [];
+    for (const r of S.rows){ const v = cleanStr(r.v[h]); if (!isMissing(v) && isStrictNum(v)) vals.push({rid:r.rid, x:+v}); }
+    const neg = vals.filter(o => o.x < 0);
+    if (neg.length && vals.length >= 5 && neg.length / vals.length <= .1){
+      sum.negatives[h] = neg; neg.forEach(o => addCell(o.rid, h, 'warning', 'Negative value in a mostly non-negative column'));
+    }
+  }
+  // duplicates
+  const exact = new Map(), norm = new Map(), keyOf = new Map();
+  for (const r of S.rows){
+    const k = JSON.stringify(H.map(h => r.v[h] ?? '')), nk = JSON.stringify(H.map(h => normVal(r.v[h])));
+    keyOf.set(r.rid, k);
+    (exact.get(k) || exact.set(k, []).get(k)).push(r.rid);
+    (norm.get(nk) || norm.set(nk, []).get(nk)).push(r.rid);
+  }
+  for (const g of exact.values()) if (g.length > 1){
+    sum.dupGroups.push(g);
+    addRow(g[0], 'duplicate', `Has exact duplicate(s): ${ridList(g.slice(1))}`);
+    g.slice(1).forEach(rid => addRow(rid, 'duplicate', `Exact duplicate of row #${g[0]}`));
+  }
+  for (const g of norm.values()) if (g.length > 1 && new Set(g.map(rid => keyOf.get(rid))).size > 1){
+    sum.probDupGroups.push(g);
+    g.slice(1).forEach(rid => { if (keyOf.get(rid) !== keyOf.get(g[0])) addRow(rid, 'duplicate', `Probable duplicate of row #${g[0]} (differs only in case/spacing)`); });
+  }
+  // conflicting IDs
+  if (S.idCol){
+    const groups = new Map();
+    for (const r of S.rows){ const id = normVal(r.v[S.idCol]); if (isMissing(id)) continue; (groups.get(id) || groups.set(id, []).get(id)).push(r); }
+    for (const g of groups.values()) if (g.length > 1){
+      const cols = H.filter(h => h !== S.idCol && new Set(g.map(r => normVal(r.v[h]))).size > 1);
+      if (!cols.length) continue;
+      const rids = g.map(r => r.rid), id = cleanStr(g[0].v[S.idCol]);
+      sum.conflicts.push({id, rids, cols});
+      g.forEach(r => addRow(r.rid, 'conflict', `ID "${id}" is also used by ${ridList(rids.filter(x => x !== r.rid))} with different ${cols.join(', ')}`));
+    }
+  }
+  sum.hidden=[...hidden]; sum.future=[...future]; sum.wsRows=[...ws];
+  S.issues = issues; S.summary = sum;
+}
+
+// ---------- statistics (T4/T5) ----------
+function numericValues(col){
+  const vals = []; let excluded = 0, missing = 0;
+  for (const r of S.rows){
+    const v = cleanStr(r.v[col]);
+    if (isMissing(v)) missing++;
+    else if (isStrictNum(v)) vals.push({rid:r.rid, x:+v});
+    else excluded++;
+  }
+  return {vals, excluded, missing};
+}
+function describe(xs){
+  const n = xs.length; if (!n) return null;
+  const s = Float64Array.from(xs).sort();
+  let total = 0; for (const x of xs) total += x;
+  const mean = total / n;
+  const median = n % 2 ? s[(n-1)/2] : (s[n/2-1] + s[n/2]) / 2;
+  const freq = new Map(); let maxf = 0;
+  for (const x of xs){ const f = (freq.get(x) || 0) + 1; freq.set(x, f); if (f > maxf) maxf = f; }
+  const modes = maxf > 1 ? [...freq].filter(([,f]) => f === maxf).map(([x]) => x).sort((a,b) => a-b) : [];
+  let ss = 0; for (const x of xs) ss += (x-mean)**2;
+  return {n, total, mean, median, modes, modeFreq:maxf, min:s[0], max:s[n-1], range:s[n-1]-s[0], sd:Math.sqrt(ss/n), sorted:s};
+}
+// Inclusive quartile (same as Excel QUARTILE.INC): position (n-1)p with linear interpolation
+function qInc(s, p){ const pos = (s.length-1)*p, lo = Math.floor(pos), hi = Math.ceil(pos); return s[lo] + (s[hi]-s[lo])*(pos-lo); }
+function fences(s){ const q1=qInc(s,.25), q2=qInc(s,.5), q3=qInc(s,.75), iqr=q3-q1; return {q1, q2, q3, iqr, lower:q1-1.5*iqr, upper:q3+1.5*iqr}; }
+function colOutliers(col){
+  const {vals} = numericValues(col);
+  if (vals.length < 4) return null;
+  const d = describe(vals.map(o => o.x)), F = fences(d.sorted);
+  return {F, outs: vals.filter(o => o.x < F.lower || o.x > F.upper)};
+}
+function computeStatCol(){
+  const numCols = S.headers.filter(h => numericValues(h).vals.length > 0);
+  if (!numCols.includes(S.statCol)) S.statCol = numCols.find(h => isNumType(effType(h))) || numCols[0] || '';
+  S.stat = null; S.outlierRids = new Set();
+  if (!S.statCol) return;
+  const nv = numericValues(S.statCol);
+  const all = describe(nv.vals.map(o => o.x));
+  if (!all) return;
+  const F = fences(all.sorted);
+  const outs = nv.vals.filter(o => o.x < F.lower || o.x > F.upper);
+  const keep = nv.vals.filter(o => o.x >= F.lower && o.x <= F.upper);
+  S.stat = {col:S.statCol, nv, all, F, outs, keep, without:describe(keep.map(o => o.x))};
+  S.outlierRids = new Set(outs.map(o => o.rid));
+}
+
+// ---------- clues ----------
+function buildClues(){
+  const s = S.summary, c = [], H = S.headers;
+  for (const x of s.conflicts) c.push({sev:'high', title:`Conflicting ID "${x.id}"`, text:`Rows ${ridList(x.rids)} share this ID but disagree on: ${x.cols.join(', ')}.`, rids:x.rids});
+  if (s.dupGroups.length){
+    const extra = s.dupGroups.reduce((a,g) => a+g.length-1, 0);
+    c.push({sev:'high', title:`${extra} exact duplicate record(s)`, text:s.dupGroups.slice(0,8).map(g => `${ridList(g,6)} are identical`).join('\n'), rids:s.dupGroups.flat()});
+  }
+  if (s.probDupGroups.length) c.push({sev:'med', title:`${s.probDupGroups.length} probable duplicate group(s)`, text:'These records match when case and spacing are ignored:\n' + s.probDupGroups.slice(0,6).map(g => ridList(g,6)).join('\n'), rids:s.probDupGroups.flat()});
+  if (s.fieldRows.length) c.push({sev:'high', title:`${s.fieldRows.length} malformed record(s)`, text:`The field count doesn't match the header in rows ${ridList(s.fieldRows)}.`, rids:s.fieldRows});
+  if (s.hidden.length) c.push({sev:'high', title:`Hidden characters in ${s.hidden.length} record(s)`, text:`Invisible characters (such as zero-width spaces) are in rows ${ridList(s.hidden)}. Values can look identical and still not match.`, rids:s.hidden});
+  for (const h of H) if (s.invalidByCol[h]){
+    const ex = s.invalidEx[h].map(o => `#${o.rid}: "${o.v}"`).join(', ');
+    const rids = [...S.issues].filter(([,e]) => (e.cells[h]||[]).some(i => i.kind==='invalid')).map(([rid]) => rid);
+    c.push({sev:'high', title:`${s.invalidByCol[h]} invalid value(s) in "${h}" (${effType(h)})`, text:`Examples: ${ex}`, rids});
+  }
+  for (const h of H) if (isNumType(effType(h))){
+    const o = colOutliers(h);
+    if (o && o.outs.length) c.push({sev:'med', title:`${o.outs.length} outlier(s) in "${h}"`, text:`Outside the 1.5×IQR fences [${fmt(o.F.lower)}, ${fmt(o.F.upper)}]: ` + o.outs.slice(0,8).map(x => `#${x.rid} = ${fmt(x.x)}`).join(', '), rids:o.outs.map(x => x.rid)});
+  }
+  for (const [h, neg] of Object.entries(s.negatives)) c.push({sev:'med', title:`Unexpected negative value(s) in "${h}"`, text:neg.map(o => `#${o.rid} = ${fmt(o.x)}`).join(', '), rids:neg.map(o => o.rid)});
+  if (s.future.length) c.push({sev:'med', title:`${s.future.length} future date(s)`, text:`Rows ${ridList(s.future)} have dates after today.`, rids:s.future});
+  const missCols = H.filter(h => s.missingByCol[h]);
+  if (missCols.length){
+    const rids = [...S.issues].filter(([,e]) => e.kinds.has('missing')).map(([rid]) => rid);
+    c.push({sev:'low', title:`${s.missingCells} missing value(s) across ${missCols.length} column(s)`, text:missCols.map(h => `${h}: ${s.missingByCol[h]}`).join(' · '), rids});
+  }
+  if (s.wsRows.length) c.push({sev:'low', title:`Stray whitespace in ${s.wsRows.length} record(s)`, text:`Leading, trailing or doubled spaces in rows ${ridList(s.wsRows)}.`, rids:s.wsRows});
+  if (!c.length) c.push({sev:'ok', title:'No anomalies detected', text:'Every check passed: no duplicates, conflicts, invalid or missing values, or outliers.', rids:[]});
+  S.clues = c;
+}
+
+// ---------- refresh pipeline ----------
+function refresh(){
+  analyze(); computeStatCol(); buildClues();
+  S.plan = null; $('#previewPanel').hidden = true;
+  renderAll();
+}
+function renderAll(){
+  renderOverview(); renderRecords(); renderIssues(); renderRuleSelects(); renderStatsSelect(); renderStatsTables(); renderExport();
+  drawVisibleCharts();
+}
+function activeTab(){ return document.querySelector('.tab.active').id.replace('tab-',''); }
+function drawVisibleCharts(){
+  const t = activeTab();
+  if (t === 'overview') drawQuality();
+  if (t === 'stats') drawStatCharts();
+}
+
+// ---------- OVERVIEW render ----------
+function renderOverview(){
+  if (!S.headers.length) return;
+  const s = S.summary, n = S.rows.length;
+  const withIssues = [...S.issues.values()].filter(e => e.kinds.has('invalid') || e.kinds.has('missing') || e.kinds.has('duplicate') || e.kinds.has('conflict')).length;
+  const dups = s.dupGroups.reduce((a,g) => a+g.length-1, 0);
+  const card = (lbl, val, cls='') => `<div class="card ${cls}"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`;
+  $('#cards').innerHTML =
+    card('Records (original)', S.original.length.toLocaleString()) +
+    card('Records (current)', n.toLocaleString(), n !== S.original.length ? 'warn' : '') +
+    card('Columns', S.headers.length) +
+    card('Records with issues', withIssues, withIssues ? 'warn' : 'good') +
+    card('Exact duplicates', dups, dups ? 'bad' : 'good') +
+    card('Conflicting IDs', s.conflicts.length, s.conflicts.length ? 'bad' : 'good') +
+    card('Missing cells', s.missingCells, s.missingCells ? 'warn' : 'good') +
+    card('Invalid cells', s.invalidCells, s.invalidCells ? 'bad' : 'good') +
+    card('Changes logged', S.log.length);
+
+  $('#clues').innerHTML = S.clues.map((c,i) => `<li class="clue sev-${c.sev}"><div><b><span class="sev">${c.sev==='ok'?'':c.sev}</span>${esc(c.title)}</b><p>${esc(c.text)}</p></div>${c.rids.length ? `<button class="btn small" data-clue="${i}" type="button">Show rows</button>` : ''}</li>`).join('');
+
+  $('#idCol').innerHTML = `<option value="">(none)</option>` + S.headers.map(h => `<option ${h===S.idCol?'selected':''} value="${esc(h)}">${esc(h)}</option>`).join('');
+  $('#dateOrder').value = S.dateOrder;
+
+  const rowsHtml = S.headers.map(h => {
+    const t = S.types[h], eff = effType(h);
+    const opts = TYPES.map(x => `<option value="${x}" ${x===eff?'selected':''}>${x}</option>`).join('');
+    return `<tr><td><b>${esc(h)}</b>${h===S.idCol?' <span class="tbadge">ID</span>':''}</td>
+      <td><span class="tbadge">${t.type}</span></td>
+      <td><select data-type-col="${esc(h)}">${opts}</select></td>
+      <td class="num">${Math.round(t.conf*100)}%</td>
+      <td class="num">${t.n}</td><td class="num">${s.missingByCol[h]}</td><td class="num">${t.uniq}</td>
+      <td class="num">${s.invalidByCol[h] ? `<b style="color:var(--invalid)">${s.invalidByCol[h]}</b>` : 0}</td>
+      <td class="num">${s.warnByCol[h]}</td>
+      <td>${t.samples.map(x => `<span class="chip">${showText(x)}</span>`).join('')}</td></tr>`;
+  }).join('');
+  $('#profileTable').innerHTML = `<thead><tr><th>Column</th><th>Suggested type</th><th>Validate as</th><th>Confidence</th><th>Non-missing</th><th>Missing</th><th>Unique</th><th>Invalid</th><th>Warnings</th><th>Sample values</th></tr></thead><tbody>${rowsHtml}</tbody>`;
+}
+
+// ---------- RECORDS render (T2) ----------
+function sortKey(v, t){
+  if (isMissing(v)) return null;
+  if (isNumType(t)){ const c = cleanStr(v); const x = isStrictNum(c) ? +c : parseLooseNum(c); return x === null ? cleanStr(v).toLowerCase() : x; }
+  if (t === 'date'){ const p = parseDate(v, S.dateOrder); return p && !p.bad ? p.y*10000+p.m*100+p.d : cleanStr(v).toLowerCase(); }
+  return cleanStr(v).toLowerCase();
+}
+function testFilter(raw, f){
+  const v = String(raw ?? ''), val = f.val ?? '';
+  switch (f.op){
+    case 'contains': return v.toLowerCase().includes(val.toLowerCase());
+    case 'not_contains': return !v.toLowerCase().includes(val.toLowerCase());
+    case 'equals': return cleanStr(v).toLowerCase() === val.trim().toLowerCase();
+    case 'not_equals': return cleanStr(v).toLowerCase() !== val.trim().toLowerCase();
+    case 'empty': return isMissing(v);
+    case 'not_empty': return !isMissing(v);
+    default: {
+      let a = parseLooseNum(v), b = parseLooseNum(val);
+      if (a === null || b === null){ const pa = parseDate(v, S.dateOrder), pb = parseDate(val, S.dateOrder);
+        if (pa && pb && !pa.bad && !pb.bad){ a = pa.y*10000+pa.m*100+pa.d; b = pb.y*10000+pb.m*100+pb.d; } else return false; }
+      return f.op==='gt' ? a>b : f.op==='lt' ? a<b : f.op==='gte' ? a>=b : a<=b;
+    }
+  }
+}
+function viewRows(){
+  let rows = S.rows;
+  if (S.ridFilter) rows = rows.filter(r => S.ridFilter.has(r.rid));
+  const f = S.issueFilter;
+  if (f !== 'all') rows = rows.filter(r => {
+    const e = S.issues.get(r.rid), o = S.outlierRids.has(r.rid);
+    if (f === 'clean') return !e && !o;
+    if (f === 'outlier') return o;
+    if (f === 'any') return !!e || o;
+    return e && e.kinds.has(f);
+  });
+  for (const fl of S.filters) if (fl.col) rows = rows.filter(r => testFilter(r.v[fl.col], fl));
+  const q = S.search.trim().toLowerCase();
+  if (q) rows = rows.filter(r => String(r.rid) === q || S.headers.some(h => String(r.v[h] ?? '').toLowerCase().includes(q)));
+  if (S.sort.col){
+    const c = S.sort.col, dir = S.sort.dir, t = c === '__rid' ? 'integer' : effType(c);
+    rows = rows.map(r => ({r, k: c==='__rid' ? r.rid : sortKey(r.v[c], t)})).sort((a,b) => {
+      if (a.k === null && b.k === null) return 0; if (a.k === null) return 1; if (b.k === null) return -1;
+      if (typeof a.k === typeof b.k) return (typeof a.k === 'number' ? a.k-b.k : a.k.localeCompare(b.k, undefined, {numeric:true})) * dir;
+      return (typeof a.k === 'number' ? -1 : 1) * dir;
+    }).map(o => o.r);
+  }
+  return rows;
+}
+function renderRecords(){
+  if (!S.headers.length){ $('#dataTable').innerHTML = '<tbody><tr><td class="empty">Upload a CSV to see its records.</td></tr></tbody>'; return; }
+  const rows = viewRows(), total = rows.length;
+  const ps = S.pageSize || total || 1, pages = Math.max(1, Math.ceil(total/ps));
+  if (S.page > pages) S.page = pages;
+  const slice = rows.slice((S.page-1)*ps, (S.page-1)*ps + ps);
+  const q = S.search.trim();
+  const arrow = c => S.sort.col === c ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : '';
+  const head = `<thead><tr><th class="sortable" data-col="__rid">Row${arrow('__rid')}</th><th>Flags</th>` +
+    S.headers.map(h => `<th class="sortable" data-col="${esc(h)}">${esc(h)}<span class="tbadge">${effType(h)}</span>${arrow(h)}</th>`).join('') + '</tr></thead>';
+  const body = slice.map(r => {
+    const e = S.issues.get(r.rid), out = S.outlierRids.has(r.rid);
+    const kinds = e ? [...e.kinds] : [];
+    const rowCls = kinds.includes('conflict') ? 'row-conflict' : kinds.includes('duplicate') ? 'row-dup' : '';
+    const letters = {missing:'M', invalid:'I', duplicate:'D', conflict:'C', warning:'W'};
+    const rowMsgs = e ? e.row.map(x => x.msg) : [];
+    let flags = kinds.sort((a,b) => KIND_ORDER[a]-KIND_ORDER[b]).map(k => `<span class="flag f-${k}" title="${esc(k)}">${letters[k]}</span>`).join('');
+    if (out) flags += `<span class="flag f-outlier" title="Outlier in ${esc(S.statCol)}">O</span>`;
+    const cells = S.headers.map(h => {
+      const raw = r.v[h] ?? '', ci = e && e.cells[h];
+      let cls = '';
+      if (ci){ const ks = ci.map(x => x.kind); cls = ks.includes('invalid') ? 'cell-invalid' : ks.includes('missing') ? 'cell-missing' : 'cell-warn'; }
+      if (out && h === S.statCol) cls += ' cell-outlier';
+      if (isNumType(effType(h))) cls += ' num';
+      const title = ci ? ` title="${esc(ci.map(x => x.msg).join('\n'))}"` : '';
+      const content = raw.trim() === '' ? '<span class="empty-mark">∅ empty</span>' : highlight(raw, q);
+      return `<td class="${cls}"${title}>${content}</td>`;
+    }).join('');
+    return `<tr class="${rowCls}" data-rid="${r.rid}"><td class="rid">#${r.rid}</td><td title="${esc(rowMsgs.join('\n'))}">${flags}</td>${cells}</tr>`;
+  }).join('');
+  $('#dataTable').innerHTML = head + `<tbody>${body || `<tr><td colspan="${S.headers.length+2}" class="empty">No records match the current search/filters.</td></tr>`}</tbody>`;
+  $('#countInfo').textContent = `Showing ${slice.length} of ${total} matching · ${S.rows.length} records in total (${S.original.length} in original)`;
+  $('#pager').innerHTML = pages > 1 ? `<button class="btn small" data-page="prev" ${S.page<=1?'disabled':''}>‹ Prev</button> Page ${S.page} of ${pages} <button class="btn small" data-page="next" ${S.page>=pages?'disabled':''}>Next ›</button>` : '';
+  $('#ridBanner').hidden = !S.ridFilter;
+  if (S.ridFilter) $('#ridBannerText').textContent = `Showing evidence for clue: ${S.ridLabel} (${S.ridFilter.size} records)`;
+  renderFilters();
+}
+function renderFilters(){
+  const ops = [['contains','contains'],['not_contains','does not contain'],['equals','equals'],['not_equals','not equals'],['gt','>'],['gte','≥'],['lt','<'],['lte','≤'],['empty','is empty'],['not_empty','is not empty']];
+  $('#filterList').innerHTML = S.filters.map((f,i) => `<div class="filter-row" data-fi="${i}">
+    <select data-k="col">${S.headers.map(h => `<option value="${esc(h)}" ${h===f.col?'selected':''}>${esc(h)}</option>`).join('')}</select>
+    <select data-k="op">${ops.map(([v,l]) => `<option value="${v}" ${v===f.op?'selected':''}>${l}</option>`).join('')}</select>
+    <input type="text" data-k="val" value="${esc(f.val)}" placeholder="value" ${f.op==='empty'||f.op==='not_empty'?'hidden':''}>
+    <button class="btn small" data-k="remove" type="button">✕</button></div>`).join('');
+}
+
+// ---------- ISSUES list ----------
+function renderIssues(){
+  if (!S.headers.length) return;
+  const kind = $('#issueKind').value, list = [];
+  for (const [rid, e] of S.issues){
+    const r = S.rows.find(x => x.rid === rid);
+    for (const m of e.row) if (kind==='all' || m.kind===kind) list.push({rid, col:'(record)', kind:m.kind, val:'', msg:m.msg});
+    for (const [col, ms] of Object.entries(e.cells)) for (const m of ms) if (kind==='all' || m.kind===kind) list.push({rid, col, kind:m.kind, val:r ? r.v[col] : '', msg:m.msg});
+  }
+  list.sort((a,b) => KIND_ORDER[a.kind]-KIND_ORDER[b.kind] || a.rid-b.rid);
+  $('#issueTotal').textContent = list.length;
+  const shown = list.slice(0, 600);
+  $('#issueTable').innerHTML = `<thead><tr><th>Row</th><th>Column</th><th>Type</th><th>Value</th><th>Detail</th></tr></thead><tbody>` +
+    (shown.map(i => `<tr data-rid="${i.rid}" style="cursor:pointer"><td class="rid">#${i.rid}</td><td>${esc(i.col)}</td><td><span class="flag f-${i.kind}">${i.kind}</span></td><td>${showText(i.val)}</td><td>${esc(i.msg)}</td></tr>`).join('')
+     || '<tr><td colspan="5" class="empty">No issues of this type 🎉</td></tr>') +
+    (list.length > shown.length ? `<tr><td colspan="5" class="hint">…and ${list.length-shown.length} more. Use the Records tab filters to see all of them.</td></tr>` : '') + '</tbody>';
+}
+
+// ---------- CLEANING rules (T3) ----------
+function renderRuleSelects(){
+  if (!S.headers.length) return;
+  const numCols = S.headers.filter(h => isNumType(effType(h)));
+  const fc = $('#r_fillCol'), prevF = fc.value;
+  fc.innerHTML = `<option value="*">All numeric columns</option>` + numCols.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+  if ([...fc.options].some(o => o.value === prevF)) fc.value = prevF;
+  const cc = $('#r_caseCol'), prevC = cc.value;
+  cc.innerHTML = `<option value="">(choose text column)</option>` + S.headers.filter(h => effType(h)==='text').map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+  if ([...cc.options].some(o => o.value === prevC)) cc.value = prevC;
+}
+function readRuleOpts(){
+  return {missing:$('#r_missing').checked, hidden:$('#r_hidden').checked, trim:$('#r_trim').checked, num:$('#r_num').checked,
+    date:$('#r_date').checked, bool:$('#r_bool').checked, invalid:$('#r_invalid').checked, dedupe:$('#r_dedupe').value,
+    conflict:$('#r_conflict').value, fill:$('#r_fill').value, fillCol:$('#r_fillCol').value, fillVal:$('#r_fillVal').value,
+    caseCol:$('#r_caseCol').value, textCase:$('#r_case').value};
+}
+const rowLine = r => S.headers.map(h => csvCell(r.v[h])).join(',');
+function titleCase(s){ return s.toLowerCase().replace(/(^|[\s\-'(])(\p{L})/gu, (m,a,b) => a + b.toUpperCase()); }
+
+function buildPlan(o, ctx=''){
+  const H = S.headers, rows = cloneRows(S.rows), changes = [];
+  const set = (r, col, nv, method, reason) => { const ov = r.v[col] ?? ''; if (ov === nv) return; changes.push({rid:r.rid, col, oldVal:ov, newVal:nv, method, reason}); r.v[col] = nv; };
+  const remove = (r, method, reason) => changes.push({rid:r.rid, col:'(entire record)', oldVal:rowLine(r), newVal:'(record removed)', method, reason});
+  const numCols = H.filter(h => isNumType(effType(h)));
+
+  for (const r of rows) for (const h of H){
+    const t = effType(h);
+    let v = r.v[h] ?? '';
+    if (o.missing && v.trim() !== '' && isMissing(v)) set(r, h, '', 'Standardize missing', `Placeholder "${v.trim()}" represents a missing value`);
+    v = r.v[h];
+    if (o.hidden && HIDDEN_RE.test(v)) set(r, h, v.replace(HIDDEN_RE_G,''), 'Remove hidden characters', `Removed ${(v.match(HIDDEN_RE_G)||[]).length} invisible character(s)`);
+    v = r.v[h];
+    if (o.trim){ const nv = v.split(/\r?\n/).map(l => l.replace(/[ \t]{2,}/g,' ')).join('\n').trim(); if (nv !== v) set(r, h, nv, 'Trim whitespace', 'Removed leading/trailing or repeated spaces'); }
+    v = r.v[h];
+    if (isMissing(v)) continue;
+    const cv = cleanStr(v);
+    if (o.num && isNumType(t) && !isStrictNum(cv)){ const x = parseLooseNum(cv); if (x !== null) set(r, h, String(x), 'Clean number format', `Removed currency/thousands/percent formatting from "${cv}"`); }
+    if (o.date && t === 'date'){ const p = parseDate(cv, S.dateOrder); if (p && !p.bad){ const iso = isoDate(p); if (iso !== v) set(r, h, iso, 'Standardize date', `Converted "${cv}" to ISO 8601 (YYYY-MM-DD); ambiguous dates read as ${S.dateOrder==='MDY'?'MM/DD':'DD/MM'}`); } }
+    if (o.bool && t === 'boolean'){ const b = BOOL_MAP[cv.toLowerCase()]; if (b !== undefined) set(r, h, String(b), 'Normalize boolean', `Mapped "${cv}" to ${b}`); }
+    if (o.invalid){
+      const now = cleanStr(r.v[h]); let bad = '';
+      if (isNumType(t) && !isStrictNum(now)) bad = 'number';
+      else if (isNumType(t) && t==='integer' && !Number.isInteger(+now)) bad = 'whole number';
+      else if (t==='date'){ const p = parseDate(now, S.dateOrder); if (!p || p.bad) bad = 'date'; }
+      else if (t==='boolean' && BOOL_MAP[now.toLowerCase()] === undefined) bad = 'yes/no value';
+      else if (t==='email' && !EMAIL_RE.test(now)) bad = 'email address';
+      if (bad) set(r, h, '', 'Clear invalid value', `"${now}" is not a valid ${bad}; value set to missing for review`);
+    }
+  }
+  if (o.textCase !== 'none' && o.caseCol){
+    const fn = o.textCase === 'upper' ? s => s.toUpperCase() : o.textCase === 'lower' ? s => s.toLowerCase() : titleCase;
+    for (const r of rows){ const v = r.v[o.caseCol] ?? ''; if (!isMissing(v)) set(r, o.caseCol, fn(v), 'Text case', `Converted to ${o.textCase} case for consistency`); }
+  }
+  // remove duplicates
+  let kept = rows;
+  if (o.dedupe !== 'none'){
+    const seen = new Map(); kept = [];
+    for (const r of rows){
+      const k = JSON.stringify(H.map(h => o.dedupe === 'exact' ? (r.v[h] ?? '') : normVal(r.v[h])));
+      if (seen.has(k)) remove(r, ctx ? 'Export de-duplication' : 'Remove duplicate',
+        `${o.dedupe==='exact' ? 'Exact duplicate' : 'Duplicate (ignoring case/spacing)'} of row #${seen.get(k)}; kept the first occurrence${ctx}`);
+      else { seen.set(k, r.rid); kept.push(r); }
+    }
+  }
+  // resolve conflicting IDs
+  if (o.conflict !== 'none' && S.idCol){
+    const groups = new Map();
+    for (const r of kept){ const id = normVal(r.v[S.idCol]); if (isMissing(id)) continue; (groups.get(id) || groups.set(id, []).get(id)).push(r); }
+    const drop = new Set();
+    for (const g of groups.values()){
+      if (g.length < 2) continue;
+      const differ = H.some(h => h !== S.idCol && new Set(g.map(r => normVal(r.v[h]))).size > 1);
+      if (!differ) continue;
+      let keep = g[0];
+      if (o.conflict === 'last') keep = g[g.length-1];
+      if (o.conflict === 'complete'){ let best = -1; for (const r of g){ const n = H.filter(h => !isMissing(r.v[h])).length; if (n > best){ best = n; keep = r; } } }
+      const label = {first:'kept the first record', last:'kept the last record', complete:'kept the most complete record'}[o.conflict];
+      for (const r of g) if (r !== keep){ drop.add(r); remove(r, 'Resolve conflicting ID', `ID "${cleanStr(r.v[S.idCol])}" is shared by rows ${g.map(x => '#'+x.rid).join(', ')}; ${label} (#${keep.rid})`); }
+    }
+    kept = kept.filter(r => !drop.has(r));
+  }
+  // fill missing numbers (last, so removed duplicates don't skew the fill value)
+  if (o.fill !== 'none'){
+    const cols = o.fillCol === '*' ? numCols : [o.fillCol];
+    for (const h of cols){
+      if (!h) continue;
+      const xs = kept.map(r => cleanStr(r.v[h])).filter(v => !isMissing(v) && isStrictNum(v)).map(Number);
+      let val = null, label = o.fill;
+      if (o.fill === 'zero') val = 0;
+      else if (o.fill === 'custom'){ const c = parseLooseNum(o.fillVal); if (c === null){ toast('Enter a valid custom fill number.'); return null; } val = c; }
+      else { const d = describe(xs); if (!d) continue; val = o.fill === 'mean' ? d.mean : o.fill === 'median' ? d.median : (d.modes.length ? d.modes[0] : null); if (val === null) continue; }
+      for (const r of kept) if (isMissing(r.v[h])) set(r, h, plainNum(val), `Fill missing (${label})`,
+        o.fill==='custom' || o.fill==='zero' ? `Missing value replaced with ${plainNum(val)}` : `Missing value replaced with column ${label} = ${plainNum(val)} (from ${xs.length} valid values)`);
+    }
+  }
+  return {rows:kept, changes};
+}
+function previewPlan(){
+  if (!S.headers.length) return;
+  const plan = buildPlan(readRuleOpts());
+  if (!plan) return;
+  S.plan = plan;
+  const by = {};
+  plan.changes.forEach(c => by[c.method] = (by[c.method] || 0) + 1);
+  const removed = S.rows.length - plan.rows.length;
+  $('#previewSummary').innerHTML = plan.changes.length
+    ? `<b>${plan.changes.length}</b> change(s) · records ${S.rows.length} → <b>${plan.rows.length}</b>${removed ? ` (${removed} removed)` : ''}<br>` + Object.entries(by).map(([m,n]) => `<span class="chip">${esc(m)}: ${n}</span>`).join('')
+    : 'No changes: the selected rules have nothing to fix.';
+  const shown = plan.changes.slice(0, 800);
+  $('#previewTable').innerHTML = `<thead><tr><th>Row</th><th>Column</th><th>Original value</th><th>New value</th><th>Method</th><th>Reason</th></tr></thead><tbody>` +
+    shown.map(c => `<tr><td class="rid">#${c.rid}</td><td>${esc(c.col)}</td><td>${c.oldVal===''?'<span class="empty-mark">∅</span>':showText(c.oldVal)}</td><td>${c.newVal===''?'<span class="empty-mark">∅ (blank)</span>':showText(c.newVal)}</td><td>${esc(c.method)}</td><td>${esc(c.reason)}</td></tr>`).join('') +
+    (plan.changes.length > shown.length ? `<tr><td colspan="6" class="hint">…and ${plan.changes.length-shown.length} more change(s).</td></tr>` : '') + '</tbody>';
+  $('#applyBtn').disabled = !plan.changes.length;
+  $('#previewPanel').hidden = false;
+  $('#previewPanel').scrollIntoView({behavior:'smooth', block:'start'});
+}
+function pushHistory(){ S.history.push({rows:cloneRows(S.rows), logLen:S.log.length}); if (S.history.length > 40) S.history.shift(); }
+function commitChanges(newRows, changes){
+  pushHistory();
+  S.rows = newRows;
+  const batch = ++S.batchSeq, ts = new Date().toISOString();
+  changes.forEach(c => S.log.push({id:++S.logSeq, batch, ts, ...c}));
+  refresh();
+}
+function applyPlan(){
+  if (!S.plan || !S.plan.changes.length) return;
+  const n = S.plan.changes.length;
+  commitChanges(S.plan.rows, S.plan.changes);
+  toast(`Applied ${n} change(s). Results recalculated.`);
+}
+function undo(){
+  const h = S.history.pop();
+  if (!h){ toast('Nothing to undo.'); return; }
+  S.rows = h.rows; S.log.length = h.logLen;
+  refresh(); toast('Last change undone.');
+}
+function resetAll(){
+  if (!S.headers.length) return;
+  if (!confirm('Reset all records to the original file and clear the change log? (You can undo this.)')) return;
+  pushHistory(); S.rows = cloneRows(S.original); S.log = [];
+  refresh(); toast('Data reset to the original file.');
+}
+
+// ---------- record editor (manual edits) ----------
+function openEditor(rid){
+  const r = S.rows.find(x => x.rid === rid); if (!r) return;
+  S.editRid = rid;
+  const e = S.issues.get(rid), orig = S.origByRid.get(rid);
+  $('#mTitle').textContent = `Record #${rid}` + (S.idCol ? ` · ${S.idCol}: ${cleanStr(r.v[S.idCol]) || '(missing)'}` : '');
+  const rowMsgs = (e ? e.row : []).concat(S.outlierRids.has(rid) ? [{kind:'warning', msg:`Outlier in "${S.statCol}" (outside the 1.5×IQR fences)`}] : []);
+  let html = rowMsgs.length ? `<div class="rowmsgs">${rowMsgs.map(m => `<div class="msg k-${m.kind}">● ${esc(m.msg)}</div>`).join('')}</div>` : '';
+  html += S.headers.map(h => {
+    const v = r.v[h] ?? '', lines = v.split('\n').length + Math.floor(v.length / 80);
+    const ci = e && e.cells[h] ? e.cells[h] : [];
+    const ov = orig ? (orig.v[h] ?? '') : null;
+    return `<div class="field"><label>${esc(h)} <span class="tbadge">${effType(h)}</span></label>
+      <textarea data-col="${esc(h)}" rows="${Math.min(14, Math.max(1, lines))}">${esc(v)}</textarea>
+      ${ci.map(m => `<div class="msg k-${m.kind}">● ${esc(m.msg)}</div>`).join('')}
+      ${ov !== null && ov !== v ? `<div class="orig">Original value: ${ov === '' ? '<span class="empty-mark">∅ empty</span>' : showText(ov)}</div>` : ''}</div>`;
+  }).join('');
+  $('#mBody').innerHTML = html;
+  $('#mReason').value = '';
+  $('#modal').hidden = false;
+}
+function closeEditor(){ $('#modal').hidden = true; S.editRid = null; }
+function saveEditor(){
+  const r = S.rows.find(x => x.rid === S.editRid); if (!r) return closeEditor();
+  const reason = $('#mReason').value.trim() || 'Manual correction';
+  const newRows = cloneRows(S.rows), nr = newRows.find(x => x.rid === r.rid), changes = [];
+  document.querySelectorAll('#mBody textarea').forEach(t => {
+    const col = t.dataset.col, ov = nr.v[col] ?? '', nv = t.value;
+    if (ov !== nv){ changes.push({rid:r.rid, col, oldVal:ov, newVal:nv, method:'Manual edit', reason}); nr.v[col] = nv; }
+  });
+  closeEditor();
+  if (!changes.length){ toast('No changes made.'); return; }
+  commitChanges(newRows, changes);
+  toast(`Saved ${changes.length} edit(s) to record #${r.rid}.`);
+}
+function deleteFromEditor(){
+  const r = S.rows.find(x => x.rid === S.editRid); if (!r) return;
+  if (!confirm(`Delete record #${r.rid}? It stays in the original file and the change log.`)) return;
+  const reason = $('#mReason').value.trim() || 'Manually removed';
+  closeEditor();
+  commitChanges(S.rows.filter(x => x.rid !== r.rid).map(x => ({rid:x.rid, v:{...x.v}})),
+    [{rid:r.rid, col:'(entire record)', oldVal:rowLine(r), newVal:'(record removed)', method:'Manual delete', reason}]);
+  toast(`Record #${r.rid} deleted.`);
+}
+
+// ---------- STATS render (T4/T5) ----------
+function renderStatsSelect(){
+  const sel = $('#statCol');
+  const cols = S.headers.filter(h => numericValues(h).vals.length > 0);
+  sel.innerHTML = cols.length ? cols.map(h => `<option value="${esc(h)}" ${h===S.statCol?'selected':''}>${esc(h)} (${effType(h)})</option>`).join('') : '<option>No numeric columns</option>';
+}
+function renderStatsTables(){
+  const st = S.stat;
+  $('#statsBody').hidden = !st;
+  if (!st){ $('#statNote').textContent = S.headers.length ? 'No numeric values found.' : 'Upload a CSV first.'; return; }
+  const {all, F, outs, without, nv} = st;
+  $('#statNote').textContent = `${nv.vals.length} valid numeric values` + (nv.excluded ? ` · ${nv.excluded} invalid value(s) excluded (clean them in tab 3)` : '') + (nv.missing ? ` · ${nv.missing} missing` : '');
+  const modeTxt = d => !d ? '—' : d.modes.length ? (d.modes.length > 6 ? d.modes.slice(0,6).map(fmt).join(', ') + ` … (${d.modes.length} modes)` : d.modes.map(fmt).join(', ')) + ` (×${d.modeFreq})` : 'No mode (all values unique)';
+  const items = [['Count', all.n.toLocaleString()], ['Total', fmt(all.total)], ['Mean', fmt(all.mean)], ['Median', fmt(all.median)], ['Mode', modeTxt(all)],
+    ['Minimum', fmt(all.min)], ['Maximum', fmt(all.max)], ['Range', fmt(all.range)], ['Population SD (σ)', fmt(all.sd)]];
+  $('#statGrid').innerHTML = items.map(([l,v]) => `<div class="stat"><div class="lbl">${l}</div><div class="val">${esc(v)}</div></div>`).join('');
+  const low = outs.filter(o => o.x < F.lower).length, high = outs.length - low;
+  $('#fenceInfo').innerHTML = `<dl class="kv">
+    <dt>Q1 (25th percentile)</dt><dd>${fmt(F.q1)}</dd><dt>Q2 (median)</dt><dd>${fmt(F.q2)}</dd><dt>Q3 (75th percentile)</dt><dd>${fmt(F.q3)}</dd>
+    <dt>IQR = Q3 − Q1</dt><dd>${fmt(F.iqr)}</dd>
+    <dt>Lower fence = Q1 − 1.5×IQR</dt><dd>${fmt(F.lower)}</dd><dt>Upper fence = Q3 + 1.5×IQR</dt><dd>${fmt(F.upper)}</dd>
+    <dt>Outliers</dt><dd>${outs.length} <span style="font-weight:400;color:var(--muted)">(${low} below, ${high} above)</span></dd></dl>
+    <p class="hint">The quartiles are inclusive (the same as Excel's QUARTILE.INC): position = (n − 1) × p, with linear interpolation between neighboring sorted values. A value is an outlier if it is below the lower fence or above the upper fence.</p>`;
+  const metrics = [['Count','n'],['Total','total'],['Mean','mean'],['Median','median'],['Mode','mode'],['Minimum','min'],['Maximum','max'],['Range','range'],['Population SD (σ)','sd']];
+  $('#compareTable').innerHTML = `<thead><tr><th>Statistic</th><th>All values</th><th>Without outliers</th><th>Difference</th><th>% change</th></tr></thead><tbody>` +
+    metrics.map(([l,k]) => {
+      if (k === 'mode') return `<tr><td>${l}</td><td>${esc(modeTxt(all))}</td><td>${esc(modeTxt(without))}</td><td>—</td><td>—</td></tr>`;
+      const a = all[k], b = without ? without[k] : null;
+      const diff = b === null ? null : b - a, pct = b === null || a === 0 ? null : (b - a) / Math.abs(a) * 100;
+      const cls = diff === null || Math.abs(diff) < 1e-12 ? '' : diff > 0 ? 'pos' : 'neg';
+      return `<tr><td>${l}</td><td class="num">${fmt(a)}</td><td class="num">${b===null?'—':fmt(b)}</td><td class="num ${cls}">${diff===null?'—':(diff>0?'+':'')+fmt(diff)}</td><td class="num ${cls}">${pct===null?'—':(pct>0?'+':'')+pct.toFixed(2)+'%'}</td></tr>`;
+    }).join('') + `</tbody>`;
+  const idc = S.idCol && S.idCol !== st.col ? S.idCol : '';
+  $('#outlierTable').innerHTML = `<thead><tr><th>Row</th>${idc?`<th>${esc(idc)}</th>`:''}<th>${esc(st.col)}</th><th>Side</th><th>Distance beyond fence</th></tr></thead><tbody>` +
+    (outs.slice().sort((a,b) => b.x-a.x).map(o => { const r = S.rows.find(x => x.rid === o.rid); const lowSide = o.x < F.lower;
+      return `<tr data-rid="${o.rid}" style="cursor:pointer"><td class="rid">#${o.rid}</td>${idc?`<td>${showText(r.v[idc])}</td>`:''}<td class="num"><b>${fmt(o.x)}</b></td><td>${lowSide?'Below lower fence':'Above upper fence'}</td><td class="num">${fmt(lowSide ? F.lower-o.x : o.x-F.upper)}</td></tr>`; }).join('')
+     || '<tr><td colspan="5" class="empty">No outliers: every value is inside the fences.</td></tr>') + '</tbody>';
+}
+
+// ---------- charts (canvas, no libraries) ----------
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function prep(c, h){
+  const dpr = window.devicePixelRatio || 1, W = c.parentElement.clientWidth - 2;
+  c.style.height = h + 'px'; c.width = Math.max(1, W*dpr); c.height = h*dpr;
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,h);
+  ctx.font = '11px ' + css('--sans'); ctx.textBaseline = 'middle';
+  return {ctx, W, H:h};
+}
+function niceTicks(lo, hi, n=5){
+  if (lo === hi){ lo -= 1; hi += 1; }
+  const step0 = (hi-lo)/n, mag = 10 ** Math.floor(Math.log10(step0)), r = step0/mag;
+  const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const out = []; for (let v = Math.ceil(lo/step)*step; v <= hi + step*1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function dashedV(ctx, x, y0, y1, color, label, side='center'){
+  ctx.save(); ctx.strokeStyle = color; ctx.setLineDash([5,4]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); ctx.restore();
+  if (label){ ctx.fillStyle = color; ctx.textAlign = side === 'left' ? 'right' : side === 'right' ? 'left' : 'center'; ctx.fillText(label, x + (side === 'left' ? -4 : side === 'right' ? 4 : 0), y0 - 9); }
+}
+function xAxis(ctx, ticks, X, y, m, W){
+  ctx.fillStyle = css('--muted'); ctx.textAlign = 'center'; ctx.strokeStyle = css('--line');
+  ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(W - m.r, y); ctx.stroke();
+  for (const t of ticks){ const x = X(t); if (x < m.l - 1 || x > W - m.r + 1) continue; ctx.fillText(compact.format(t), x, y + 13); }
+}
+function drawQuality(){
+  if (!S.summary) return;
+  const c = $('#qualityChart'), H = S.headers, s = S.summary, rowH = 24;
+  const {ctx, W} = prep(c, Math.max(120, H.length*rowH + 44));
+  const max = Math.max(1, ...H.map(h => s.missingByCol[h] + s.invalidByCol[h] + s.warnByCol[h]));
+  const m = {l:Math.min(170, W*.35), r:16, t:10};
+  const pw = W - m.l - m.r, X = v => m.l + v/max*pw;
+  const ticks = niceTicks(0, max, 4).filter(Number.isInteger);
+  ctx.strokeStyle = css('--line');
+  for (const t of ticks){ ctx.beginPath(); ctx.moveTo(X(t), m.t); ctx.lineTo(X(t), m.t + H.length*rowH); ctx.stroke(); }
+  H.forEach((h, i) => {
+    const y = m.t + i*rowH;
+    ctx.fillStyle = css('--ink'); ctx.textAlign = 'right';
+    let lbl = h; while (ctx.measureText(lbl).width > m.l - 12 && lbl.length > 3) lbl = lbl.slice(0, -2);
+    ctx.fillText(lbl === h ? h : lbl + '…', m.l - 8, y + rowH/2);
+    let x0 = 0;
+    [['missingByCol','--missing'],['invalidByCol','--invalid'],['warnByCol','--warn']].forEach(([k, col]) => {
+      const v = s[k][h]; if (!v) return;
+      ctx.fillStyle = css(col); ctx.fillRect(X(x0), y + 5, Math.max(2, X(x0+v) - X(x0) - 1), rowH - 10); x0 += v;
+    });
+    if (x0){ ctx.fillStyle = css('--muted'); ctx.textAlign = 'left'; ctx.fillText(String(x0), X(x0) + 4, y + rowH/2); }
+  });
+  ctx.fillStyle = css('--muted'); ctx.textAlign = 'center';
+  for (const t of ticks) ctx.fillText(String(t), X(t), m.t + H.length*rowH + 12);
+}
+function drawStatCharts(){
+  const st = S.stat; if (!st) return;
+  const {F} = st, xs = st.nv.vals.map(o => o.x), all = st.all.sorted, keepS = st.without ? st.without.sorted : [];
+  // histogram
+  { const {ctx, W, H} = prep($('#histChart'), 280);
+    const k = Math.min(30, Math.max(5, Math.ceil(Math.log2(xs.length) + 1)));
+    let lo = all[0], hi = all[all.length-1]; if (lo === hi){ lo -= .5; hi += .5; }
+    const bw = (hi-lo)/k, cnt = Array(k).fill(0), oc = Array(k).fill(0);
+    for (const x of xs){ const i = Math.min(k-1, Math.floor((x-lo)/bw)); cnt[i]++; if (x < F.lower || x > F.upper) oc[i]++; }
+    const pad = (Math.max(hi, F.upper) - Math.min(lo, F.lower)) * .03;
+    const dlo = Math.min(lo, F.lower) - pad, dhi = Math.max(hi, F.upper) + pad;
+    const m = {l:40, r:14, t:26, b:30}, pw = W-m.l-m.r, ph = H-m.t-m.b;
+    const X = v => m.l + (v-dlo)/(dhi-dlo)*pw;
+    const ymax = Math.max(...cnt); let yt = niceTicks(0, ymax, 4).filter(Number.isInteger); if (!yt.length) yt = [0, ymax];
+    const ytop = Math.max(ymax, yt[yt.length-1]), Y = v => m.t + ph - v/ytop*ph;
+    ctx.strokeStyle = css('--line'); ctx.fillStyle = css('--muted'); ctx.textAlign = 'right';
+    for (const t of yt){ ctx.beginPath(); ctx.moveTo(m.l, Y(t)); ctx.lineTo(W-m.r, Y(t)); ctx.stroke(); ctx.fillText(String(t), m.l-6, Y(t)); }
+    for (let i = 0; i < k; i++){
+      const x0 = X(lo + i*bw) + .5, x1 = X(lo + (i+1)*bw) - .5, norm = cnt[i] - oc[i];
+      if (norm){ ctx.fillStyle = css('--accent'); ctx.fillRect(x0, Y(norm), Math.max(1, x1-x0), Y(0)-Y(norm)); }
+      if (oc[i]){ ctx.fillStyle = css('--invalid'); ctx.fillRect(x0, Y(cnt[i]), Math.max(1, x1-x0), Y(norm)-Y(cnt[i])); }
+    }
+    xAxis(ctx, niceTicks(dlo, dhi, 6), X, Y(0), m, W);
+    dashedV(ctx, X(F.lower), m.t, Y(0), css('--conflict'), 'Lower fence ' + compact.format(F.lower), 'left');
+    dashedV(ctx, X(F.upper), m.t, Y(0), css('--conflict'), 'Upper fence ' + compact.format(F.upper), 'right');
+  }
+  // box plots (same fences)
+  { const {ctx, W, H} = prep($('#boxChart'), 230);
+    const pad = (Math.max(all[all.length-1], F.upper) - Math.min(all[0], F.lower)) * .04 || 1;
+    const dlo = Math.min(all[0], F.lower) - pad, dhi = Math.max(all[all.length-1], F.upper) + pad;
+    const m = {l:120, r:16, t:28, b:30}, pw = W-m.l-m.r, X = v => m.l + (v-dlo)/(dhi-dlo)*pw;
+    const inside = all.filter(x => x >= F.lower && x <= F.upper);
+    const rows = [{label:'All values', s:all, wl:inside.length ? inside[0] : all[0], wh:inside.length ? inside[inside.length-1] : all[all.length-1], outs:all.filter(x => x < F.lower || x > F.upper)},
+                  {label:'Without outliers', s:keepS, wl:keepS[0], wh:keepS[keepS.length-1], outs:[]}];
+    const bandH = (H - m.t - m.b) / 2;
+    rows.forEach((r, i) => {
+      const cy = m.t + bandH*i + bandH/2;
+      ctx.fillStyle = css('--ink'); ctx.textAlign = 'right'; ctx.fillText(r.label, m.l - 10, cy);
+      if (!r.s.length){ ctx.fillStyle = css('--muted'); ctx.textAlign = 'left'; ctx.fillText('No values', m.l + 4, cy); return; }
+      const q1 = qInc(r.s, .25), q2 = qInc(r.s, .5), q3 = qInc(r.s, .75), bh = Math.min(34, bandH*.5);
+      ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(X(r.wl), cy); ctx.lineTo(X(q1), cy); ctx.moveTo(X(q3), cy); ctx.lineTo(X(r.wh), cy);
+      ctx.moveTo(X(r.wl), cy-bh/3); ctx.lineTo(X(r.wl), cy+bh/3); ctx.moveTo(X(r.wh), cy-bh/3); ctx.lineTo(X(r.wh), cy+bh/3); ctx.stroke();
+      ctx.fillStyle = css('--accent-soft'); ctx.fillRect(X(q1), cy-bh/2, Math.max(1, X(q3)-X(q1)), bh);
+      ctx.strokeStyle = css('--accent'); ctx.strokeRect(X(q1), cy-bh/2, Math.max(1, X(q3)-X(q1)), bh);
+      ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(X(q2), cy-bh/2); ctx.lineTo(X(q2), cy+bh/2); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.fillStyle = css('--invalid');
+      for (const x of r.outs){ ctx.beginPath(); ctx.arc(X(x), cy, 4, 0, Math.PI*2); ctx.fill(); }
+    });
+    xAxis(ctx, niceTicks(dlo, dhi, 6), X, H - m.b, m, W);
+    dashedV(ctx, X(F.lower), m.t, H-m.b, css('--conflict'), 'Lower fence', 'left');
+    dashedV(ctx, X(F.upper), m.t, H-m.b, css('--conflict'), 'Upper fence', 'right');
+  }
+  // values in record order
+  { const vals = st.nv.vals, {ctx, W, H} = prep($('#scatterChart'), 240);
+    const lo = Math.min(all[0], F.lower), hi = Math.max(all[all.length-1], F.upper), pad = (hi-lo)*.05 || 1;
+    const m = {l:52, r:16, t:14, b:30}, pw = W-m.l-m.r, ph = H-m.t-m.b;
+    const X = i => m.l + (vals.length < 2 ? pw/2 : i/(vals.length-1)*pw), Y = v => m.t + ph - (v-(lo-pad))/((hi+pad)-(lo-pad))*ph;
+    ctx.strokeStyle = css('--line'); ctx.fillStyle = css('--muted'); ctx.textAlign = 'right';
+    for (const t of niceTicks(lo-pad, hi+pad, 5)){ ctx.beginPath(); ctx.moveTo(m.l, Y(t)); ctx.lineTo(W-m.r, Y(t)); ctx.stroke(); ctx.fillText(compact.format(t), m.l-6, Y(t)); }
+    [[F.lower,'Lower fence'],[F.upper,'Upper fence']].forEach(([v, l]) => {
+      ctx.save(); ctx.strokeStyle = css('--conflict'); ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(W-m.r, Y(v)); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = css('--conflict'); ctx.textAlign = 'right'; ctx.fillText(l, W-m.r-2, v === F.lower ? Y(v)+9 : Y(v)-9);
+    });
+    vals.forEach((o, i) => { const out = o.x < F.lower || o.x > F.upper; ctx.fillStyle = css(out ? '--invalid' : '--accent'); ctx.beginPath(); ctx.arc(X(i), Y(o.x), out ? 4.5 : 3, 0, Math.PI*2); ctx.fill(); });
+    ctx.fillStyle = css('--muted'); ctx.textAlign = 'center';
+    const idxTicks = niceTicks(0, Math.max(1, vals.length-1), 6).filter(t => Number.isInteger(t) && t < vals.length);
+    for (const t of idxTicks) ctx.fillText('#' + vals[t].rid, X(t), H - m.b + 14);
+  }
+}
+
+// ---------- EXPORT (T6) ----------
+function csvCell(v){ v = String(v ?? ''); return /[",\r\n]|^\s|\s$/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+function toCSV(headers, rows){ return [headers.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))].join('\r\n'); }
+function download(name, text, bom){
+  const blob = new Blob([(bom ? '\uFEFF' : '') + text], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+const baseName = () => (S.fileName || 'data').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N} ._-]/gu, '_');
+function exportClean(){
+  if (!S.headers.length) return toast('Upload a CSV first.');
+  if ($('#optUnique').checked){
+    const plan = buildPlan({missing:false, hidden:false, trim:false, num:false, date:false, bool:false, invalid:false, dedupe:'exact', conflict:'none', fill:'none', textCase:'none'}, ' (removed automatically at export to keep records unique)');
+    if (plan && plan.changes.length){ commitChanges(plan.rows, plan.changes); toast(`${plan.changes.length} remaining duplicate(s) removed and logged.`); }
+  }
+  const addRid = $('#optRid').checked;
+  const headers = addRid ? ['source_row', ...S.headers] : S.headers;
+  const rows = S.rows.map(r => (addRid ? [r.rid] : []).concat(S.headers.map(h => r.v[h] ?? '')));
+  download(`${baseName()}_cleaned.csv`, toCSV(headers, rows), $('#optBom').checked);
+  renderExport();
+}
+function exportLog(){
+  if (!S.headers.length) return toast('Upload a CSV first.');
+  const headers = ['change_id','batch','timestamp','source_row','column','original_value','new_value','method','reason'];
+  download(`${baseName()}_change_log.csv`, toCSV(headers, S.log.map(c => [c.id, c.batch, c.ts, c.rid, c.col, c.oldVal, c.newVal, c.method, c.reason])), $('#optBom').checked);
+}
+function exportOriginal(){
+  if (!S.rawText) return toast('Upload a CSV first.');
+  const blob = new Blob([S.rawText], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${baseName()}_original.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+function renderExport(){
+  if (!S.headers.length){ $('#exportSummary').innerHTML = '<span class="hint">Upload a CSV first.</span>'; $('#logTable').innerHTML = ''; return; }
+  const dups = S.summary.dupGroups.reduce((a,g) => a+g.length-1, 0);
+  $('#exportSummary').innerHTML = `<span class="chip">Original: ${S.original.length} records (kept unchanged)</span><span class="chip">Current: ${S.rows.length} records</span><span class="chip">${S.log.length} logged change(s)</span>` +
+    (dups ? `<span class="chip" style="color:var(--invalid)">${dups} exact duplicate(s) still present</span>` : '<span class="chip" style="color:var(--ok)">All records unique</span>') +
+    (S.summary.conflicts.length ? `<span class="chip" style="color:var(--conflict)">${S.summary.conflicts.length} conflicting ID(s) unresolved</span>` : '');
+  $('#logCount').textContent = S.log.length;
+  const shown = S.log.slice(-1000).reverse();
+  $('#logTable').innerHTML = `<thead><tr><th>#</th><th>Time</th><th>Row</th><th>Column</th><th>Original value</th><th>New value</th><th>Method</th><th>Reason</th></tr></thead><tbody>` +
+    (shown.map(c => `<tr><td class="rid">${c.id}</td><td class="rid">${esc(new Date(c.ts).toLocaleTimeString())}</td><td class="rid">#${c.rid}</td><td>${esc(c.col)}</td><td>${c.oldVal===''?'<span class="empty-mark">∅</span>':showText(c.oldVal)}</td><td>${c.newVal===''?'<span class="empty-mark">∅ (blank)</span>':showText(c.newVal)}</td><td>${esc(c.method)}</td><td>${esc(c.reason)}</td></tr>`).join('')
+     || '<tr><td colspan="8" class="empty">No changes yet. Manual edits and applied rules will appear here.</td></tr>') + '</tbody>';
+}
+
+// ---------- events ----------
+function switchTab(name){
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  requestAnimationFrame(drawVisibleCharts);
+}
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab-btn'); if (b) switchTab(b.dataset.tab); });
+
+function readFile(file){
+  if (!file) return;
+  const fr = new FileReader();
+  fr.onload = () => loadText(String(fr.result), file.name);
+  fr.onerror = () => toast('Could not read that file.');
+  fr.readAsText(file);
+}
+$('#fileInput').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop-active'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop-active'); });
+document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop-active'); readFile(e.dataTransfer.files[0]); });
+$('#sampleBtn').addEventListener('click', () => loadSample());
+
+// overview
+$('#clues').addEventListener('click', e => {
+  const b = e.target.closest('[data-clue]'); if (!b) return;
+  const c = S.clues[+b.dataset.clue];
+  S.ridFilter = new Set(c.rids); S.ridLabel = c.title; S.page = 1; S.issueFilter = 'all'; $('#issueFilter').value = 'all';
+  renderRecords(); switchTab('records');
+});
+$('#profileTable').addEventListener('change', e => {
+  const s = e.target.closest('[data-type-col]'); if (!s) return;
+  const col = s.dataset.typeCol;
+  if (s.value === S.types[col].type) delete S.typeOverride[col]; else S.typeOverride[col] = s.value;
+  refresh(); toast(`"${col}" is now validated as ${s.value}.`);
+});
+$('#idCol').addEventListener('change', e => { S.idCol = e.target.value; refresh(); });
+$('#dateOrder').addEventListener('change', e => { S.dateOrder = e.target.value; inferTypes(); refresh(); });
+
+// records
+let searchT;
+$('#search').addEventListener('input', e => { clearTimeout(searchT); searchT = setTimeout(() => { S.search = e.target.value; S.page = 1; renderRecords(); }, 150); });
+$('#issueFilter').addEventListener('change', e => { S.issueFilter = e.target.value; S.page = 1; renderRecords(); });
+$('#pageSize').addEventListener('change', e => { S.pageSize = +e.target.value; S.page = 1; renderRecords(); });
+$('#addFilter').addEventListener('click', () => { if (!S.headers.length) return; S.filters.push({col:S.headers[0], op:'contains', val:''}); renderFilters(); });
+$('#clearFilters').addEventListener('click', () => {
+  S.filters = []; S.search = ''; S.issueFilter = 'all'; S.ridFilter = null; S.sort = {col:null, dir:1}; S.page = 1;
+  $('#search').value = ''; $('#issueFilter').value = 'all'; renderRecords();
+});
+$('#filterList').addEventListener('input', e => {
+  const row = e.target.closest('[data-fi]'); if (!row) return;
+  const f = S.filters[+row.dataset.fi], k = e.target.dataset.k;
+  if (k && k !== 'remove'){ f[k] = e.target.value; S.page = 1;
+    if (k === 'op'){ renderRecords(); } else { clearTimeout(searchT); searchT = setTimeout(() => { const pos = e.target.selectionStart; renderRecords(); const inp = document.querySelector(`[data-fi="${row.dataset.fi}"] [data-k="val"]`); if (inp){ inp.focus(); try { inp.setSelectionRange(pos, pos); } catch(_){} } }, 250); } }
+});
+$('#filterList').addEventListener('change', e => { if (e.target.tagName === 'SELECT') renderRecords(); });
+$('#filterList').addEventListener('click', e => {
+  if (e.target.dataset.k !== 'remove') return;
+  S.filters.splice(+e.target.closest('[data-fi]').dataset.fi, 1); renderRecords();
+});
+$('#ridClear').addEventListener('click', () => { S.ridFilter = null; S.page = 1; renderRecords(); });
+$('#dataTable').addEventListener('click', e => {
+  const th = e.target.closest('th[data-col]');
+  if (th){ const c = th.dataset.col; S.sort = S.sort.col === c ? {col:c, dir:-S.sort.dir} : {col:c, dir:1}; renderRecords(); return; }
+  const tr = e.target.closest('tr[data-rid]'); if (tr) openEditor(+tr.dataset.rid);
+});
+$('#pager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (!b) return; S.page += b.dataset.page === 'next' ? 1 : -1; renderRecords(); $('#dataTable').parentElement.scrollTop = 0; });
+
+// cleaning
+$('#issueKind').addEventListener('change', renderIssues);
+$('#issueTable').addEventListener('click', e => { const tr = e.target.closest('tr[data-rid]'); if (tr) openEditor(+tr.dataset.rid); });
+$('#r_fill').addEventListener('change', e => { $('#r_fillVal').hidden = e.target.value !== 'custom'; });
+$('#previewBtn').addEventListener('click', previewPlan);
+$('#applyBtn').addEventListener('click', applyPlan);
+$('#discardBtn').addEventListener('click', () => { S.plan = null; $('#previewPanel').hidden = true; });
+$('#undoBtn').addEventListener('click', undo);
+$('#resetBtn').addEventListener('click', resetAll);
+
+// stats
+$('#statCol').addEventListener('change', e => { S.statCol = e.target.value; computeStatCol(); renderStatsTables(); drawStatCharts(); renderRecords(); });
+$('#outlierTable').addEventListener('click', e => { const tr = e.target.closest('tr[data-rid]'); if (tr) openEditor(+tr.dataset.rid); });
+
+// export
+$('#dlClean').addEventListener('click', exportClean);
+$('#dlLog').addEventListener('click', exportLog);
+$('#dlOrig').addEventListener('click', exportOriginal);
+
+// modal
+$('#mClose').addEventListener('click', closeEditor);
+$('#mCancel').addEventListener('click', closeEditor);
+$('#mSave').addEventListener('click', saveEditor);
+$('#mDelete').addEventListener('click', deleteFromEditor);
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeEditor(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeEditor(); });
+
+let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(drawVisibleCharts, 150); });
+
+// ---------- sample case file (contains planted anomalies) ----------
+function loadSample(){
+  const csv = [
+'case_id,suspect,date,amount,location,email,verified,notes',
+'C001,Lena Park,2024-03-02,1200,Harbor District,lena.park@mail.com,yes,"Seen near the docks at 9pm, carrying a ""blue"" case."',
+'C002,Omar Haddad,03/05/2024,950,Old Town,omar.h@mail.com,no,Alibi confirmed by bartender.',
+'C003,Mira Chen,2024-03-07,1100,Harbor District,mira.chen@mail,yes,"Receipt shows purchase at 21:14,\nbut CCTV shows her elsewhere."',
+'C004,  Jonas Weber ,2024-03-08,"$1,050.00",Station Square,jonas.w@mail.com,yes,Bought a one-way ticket.',
+'C005,Ava Rossi,2024-02-30,1010,Old Town,ava.rossi@mail.com,yes,Date on the statement looks wrong.',
+'C006,Lena Park,2024-03-10,98000,Harbor District,lena.park@mail.com,no,Large transfer to an unknown account.',
+'C007,Theo Brandt,2024-03-11,N/A,Museum Quarter,theo.b@mail.com,yes,',
+'C002,Omar Haddad,03/05/2024,590,Old Town,omar.h@mail.com,no,Second statement: amount differs from the first.',
+'C008,Nadia Ilyas,2024-03-12,1150,Station Square,nadia.i@mail.com,maybe,Witness says she left early.',
+'C009,Ravi Menon,2031-07-04,980,Museum Quarter,ravi.m@mail.com,yes,Entry dated in the future?',
+'C010,Sofia Lind,2024-03-14,-50,Old Town,sofia.l@mail.com,yes,Refund or typo?',
+'C011,Mira Chen,2024-03-15,1080,Harbor District,mira.chen@mail.com,yes,Key\u200B is under the third lamp post.',
+'C012,Igor Petrov,2024-03-16,1130,,igor.p@mail.com,no,Location redacted.',
+'C001,Lena Park,2024-03-02,1200,Harbor District,lena.park@mail.com,yes,"Seen near the docks at 9pm, carrying a ""blue"" case."',
+'C013,Elena Duarte,2024-03-17,1005,Station Square,elena.d@mail.com,yes,Paid in cash.',
+'C014,Kai Nakamura,2024-03-18,1190,Museum Quarter,kai.n@mail.com,no,Was not in the city that week.',
+'C015,lena park,2024-03-19,1210,harbor district,lena.park@mail.com,yes,Name written in lowercase on the form.',
+'C016,Bruno Silva,2024-03-20,twelve hundred,Old Town,bruno.s@mail.com,yes,Amount written in words.',
+'C017,Hana Kim,2024-03-21,1160,Station Square,hana.kim@mail.com,yes,Last seen boarding the 22:05 train.'
+  ].join('\n');
+  loadText(csv, 'sample_case_file.csv');
+}
+
+// initial empty render
+renderRecords(); renderExport();
+</script>
+</body>
+</html>
